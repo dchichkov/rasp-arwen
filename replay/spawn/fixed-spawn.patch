@@ -1,0 +1,91 @@
+--- a/gpuwm/go_cli.py
++++ b/gpuwm/go_cli.py
+@@ -945,7 +945,8 @@
+         # through the corridor module's own predicate so this door, the
+         # printed rw-wps line and run-plan's refusal all read the same
+         # sentence out of one place.
+-        "statics_corridor": config_declares_follow_source(experiment),
++        "statics_corridor": config_declares_follow_source(experiment) or any(
++            dc.spawn is not None for dc in experiment.domains),
+         # What the lakes will start from, said before anything is spent
+         # (defect 5 of the 2026-11-12 runner list: an auto lake request
+         # that failed was one stderr line and the plan never named it).
+--- a/gpuwm/runplan.py
++++ b/gpuwm/runplan.py
+@@ -5437,7 +5437,8 @@
+             # `follow_statics_decision` consulted at resolve time, so a
+             # plan reported as corridor-bearing seals one and a plan
+             # reported as still does not.
+-            statics_corridor=config_declares_follow_source(exp),
++            statics_corridor=(config_declares_follow_source(exp) or any(
++                dc.spawn is not None for dc in exp.domains)),
+             acknowledgements=tuple(exp.acknowledgements),
+             lifecycle_config=(config_path if any(
+                 getattr(dc, name, None) is not None for dc in exp.domains
+--- a/gpuwm/static/corridor.py
++++ b/gpuwm/static/corridor.py
+@@ -507,7 +507,10 @@
+     while int(dc.grid_id) != root_id:
+         gid = int(dc.grid_id)
+         scale *= int(dc.parent_grid_ratio)
+-        if getattr(dc, "spawn", None) is not None:
++        # A scheduled birth uses the declared i/j. Only field triggers
++        # can choose an undeclared birth position. Mover bounds follow below.
++        spawn = getattr(dc, "spawn", None)
++        if spawn is not None and spawn.trigger != "time":
+             return whole(
+                 f"d{gid:02d} is dormant: its placement is chosen when it "
+                 "fires, so no declared start bounds where this footprint "
+--- a/gpuwm/prepared_domain_tree_forecast.py
++++ b/gpuwm/prepared_domain_tree_forecast.py
+@@ -2429,7 +2429,8 @@
+         raise RuntimeError("prepared hierarchy resolved no source identity")
+     statics_corridor = None
+     statics_corridor_cache_path = None
+-    if relocation_follow:
++    birth_grids = {int(dc.grid_id) for dc in exp.domains if dc.spawn is not None}
++    if relocation_follow or birth_grids:
+         # Digest-verified against the preparation document (whose own
+         # digest the caller pinned), geometry-verified against this
+         # experiment, grid-probe-verified against this machine's own
+@@ -2447,7 +2448,7 @@
+         # own statics and each therefore needs its own corridor.  On a
+         # leaf mover this is the single grid it always was.
+         statics_corridor = {}
+-        for grid_id in relocating_subtree_grid_ids(exp):
++        for grid_id in sorted(set(relocating_subtree_grid_ids(exp)) | birth_grids):
+             child = exp.domains[by_id[grid_id]]
+             parent_run = exp.domains[by_id[int(child.parent_id)]].run
+             # The sealed corridor must cover the ground THIS run's nest
+--- a/gpuwm/static/terrain_autosmooth.py
++++ b/gpuwm/static/terrain_autosmooth.py
+@@ -80,6 +80,13 @@
+         return terrain, None
+     label = f"d{int(domain_id):02d}"
+     limit, arms = measured_slope_limit(grid, run)
++    # Leave margin for the terrain blend at the newborn Ed Levin nest edge.
++    import os
++    if domain_id == 4 and os.environ.get("RASP_SPAWN_MAX_SLOPE"):
++        requested = float(os.environ["RASP_SPAWN_MAX_SLOPE"])
++        if not 0 < requested <= limit:
++            raise ValueError("The preparation target must be inside the measured slope envelope")
++        limit = requested
+     factors = dict(msfu=grid.mapfac_u(), msfv=grid.mapfac_v(), label=label)
+     before = steepest_slope(terrain, grid.dx, grid.dy, **factors)
+     # The acoustic map defines stability BELOW its bound. Equality must
+--- a/gpuwm/io/wrfout.py
++++ b/gpuwm/io/wrfout.py
+@@ -2423,6 +2423,13 @@
+                         if key not in aliases:
+                             if isinstance(value, np.ndarray):
+                                 aliases[key] = np.array(value, copy=True, order="C", subok=False)
++                            elif os.environ.get("RASP_PAGEABLE_HISTORY") == "1":
++                                # Blocking copy into ordinary host memory, owned by this frame.
++                                # This bypasses CUDA hostAlloc on hosts with limited pinned memory.
++                                host = np.empty(value.shape, dtype=value.dtype, order="C")
++                                if host.size:
++                                    value.get(out=host, stream=self.stream, blocking=True)
++                                aliases[key] = host
+                             elif int(value.nbytes) <= snapshot_budget:
+                                 snapshot_budget -= int(value.nbytes)
+                                 aliases[key] = cp.array(value, copy=True, order="C")

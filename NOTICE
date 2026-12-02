@@ -1,0 +1,14 @@
+RASP-ArWen
+
+This distribution includes patch context and configuration material from
+ArWen (Python package "gpuwm", preprocessor "rw-wps").
+Copyright 2026 ArWen contributors
+https://github.com/recastsystems/arwen/tree/v3.0.6
+
+The local patches add native-step replay capture and prepare terrain for
+a scheduled, fixed-position child grid. The upstream distribution carries
+additional notices for its bundled components:
+https://github.com/recastsystems/arwen/blob/v3.0.6/NOTICE
+
+The soaring diagnostics and plots draw on the work of Dr. John W. (Jack)
+Glendening, creator of Regional Atmospheric Soaring Prediction (RASP).

@@ -1,0 +1,21 @@
+/data/
+__pycache__/
+
+# Retain the small, reproducible Ed Levin cases alongside their documented paths.
+/runs/*
+!/runs/ed-levin/
+/runs/ed-levin/*
+!/runs/ed-levin/http/
+!/runs/ed-levin/2026-11-30T20/
+/runs/ed-levin/http/*
+!/runs/ed-levin/http/mime.conf
+/runs/ed-levin/2026-11-30T20/*
+!/runs/ed-levin/2026-11-30T20/500m/
+!/runs/ed-levin/2026-11-30T20/100m/
+!/runs/ed-levin/2026-11-30T20/10m/
+!/runs/ed-levin/2026-11-30T20/10m-450-smoke/
+!/runs/ed-levin/2026-11-30T20/10m-parent30/
+!/runs/ed-levin/2026-11-30T20/10m-parent30-plus15/
+/runs/ed-levin/2026-11-30T20/*/*
+!/runs/ed-levin/2026-11-30T20/*/forecast.toml
+!/runs/ed-levin/2026-11-30T20/10m-parent30-plus15/check_wind_pattern.py
