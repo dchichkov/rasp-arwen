@@ -1,0 +1,49 @@
+{
+  "source": "Wings of Rogallo site maps",
+  "siteGuides": [
+    "https://www.wingsofrogallo.org/ed-levin/",
+    "https://www.wingsofrogallo.org/mission-peak/"
+  ],
+  "points": [
+    {
+      "id": "ed300",
+      "name": "Ed Levin 300 ft launch",
+      "lat": 37.461134,
+      "lon": -121.864628
+    },
+    {
+      "id": "ed600",
+      "name": "Ed Levin 600 ft launch",
+      "lat": 37.4613985,
+      "lon": -121.8598584
+    },
+    {
+      "id": "ed1750",
+      "name": "Ed Levin 1750 ft launch",
+      "lat": 37.4756367,
+      "lon": -121.8607382
+    },
+    {
+      "id": "edlz",
+      "name": "Ed Levin LZ",
+      "lat": 37.4582107,
+      "lon": -121.8666994
+    },
+    {
+      "id": "mission",
+      "name": "Mission launch",
+      "lat": 37.517795,
+      "lon": -121.8921498
+    },
+    {
+      "id": "missionlz",
+      "name": "Mission LZ",
+      "lat": 37.5062252,
+      "lon": -121.9045145
+    }
+  ],
+  "maps": [
+    "https://www.google.com/maps/d/viewer?mid=1N1KgXvdmgdQAYK9S7oKFc-R1CpPW_A0",
+    "https://www.google.com/maps/d/viewer?mid=1tTVb25ALDy1QNoBV5WJKUDDxdQi7FPI"
+  ]
+}

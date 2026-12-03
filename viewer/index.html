@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:,"><title>Ed Levin · RASP Ridge Explorer</title><link rel="stylesheet" href="viewer.css?v=replay-speed-2">
+<link rel="icon" href="data:,"><title>Ed Levin · RASP Ridge Explorer</title><link rel="stylesheet" href="viewer.css?v=launch-sites-1">
 </head>
 <body>
 <header><div class="brand"><span class="mark" aria-hidden="true"></span><strong>RASP</strong><span class="divider"></span>Ridge explorer</div><span class="model">ArWen <b> / </b> Nested forecast</span></header>
@@ -20,21 +20,25 @@
 <label class="row"><span id="heightLabel">Volume ceiling</span><select id="height"></select></label>
 <div id="thresholdControl"><label class="row" for="threshold">Minimum strength <output id="thresholdValue"></output></label><input type="range" id="threshold" min="10" max="300" step="5" value="100"></div>
 </div><label class="row">Vertical scale<select id="exag"><option value="1">1× true scale</option><option value="2.5" selected>2.5×</option><option value="5">5×</option></select></label>
-<label class="row" id="basemapControl">Basemap<select id="basemap"><option value="terrain">Shaded relief</option><option value="aerial">Aerial photo</option><option value="chart">FAA sectional</option></select></label>
+<label class="row" id="basemapControl">Basemap<select id="basemap"><option value="terrain">Shaded relief</option><option value="aerial">Aerial photo</option><option value="chart">FAA sectional</option><option value="cover" hidden>Surface cover</option><option value="sourceCover" hidden>Source land cover</option></select></label>
 <label class="row" id="speedControl" hidden><span>Replay speed</span><select id="speed" title="Replay speed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="15">15×</option><option value="20">20×</option></select></label>
+<div id="coverKey" hidden><strong id="coverTitle">San José surface cover · 2012</strong><div id="coverClasses"></div><p id="coverUse"></p><a id="fractionFile" hidden download>Download model fractions</a></div>
+<label class="row" id="buildingControl" hidden title="2020 lidar roof heights. The forecast uses bare-earth terrain.">Lidar buildings (reference)<input id="buildings" type="checkbox" checked></label>
 <a class="runLink" id="patchLink" hidden href="10m/">Open 10 m test run →</a>
 <a class="runLink" id="replayLink" hidden href="?view=replay">Open 20 Hz replay →</a>
 <a class="runLink" id="archiveLink" hidden href="replay/turbulence.nc" download>Download packed NetCDF</a>
+<a id="updatedForecast" class="runLink" hidden>Open updated Ed Levin forecast →</a>
+<a id="flowLink" class="runLink" hidden>Open 1 m hangar airflow →</a>
 <a id="surveyLink" hidden href="?view=lidar">Inspect lidar terrain ↗</a>
 </section></aside>
 <div class="map" id="map"><canvas id="scene" tabindex="0" aria-label="3D forecast terrain. Arrow keys orbit, plus and minus zoom. Shift and drag to pan."></canvas>
-<div class="maphead"><div class="presets forecastOnly" role="group" aria-label="View extent"><button data-span="2" hidden>10 m patch</button><button data-span="12">Ridge</button><button data-span="34">Foothills</button><button data-span="88">Region</button></div><div id="grid">Loading grid…</div></div>
-<div id="marker" hidden><i></i>Ed Levin</div><div class="nav"><span id="north" title="North">↑</span><small>N</small><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button></div>
-<div id="probeDot" hidden></div><section id="profile" hidden><button id="closeProbe" aria-label="Close point profile">×</button><strong>Near-surface profile</strong><p id="elev"></p><p id="wind"></p><div class="profileHeader"><span>AGL</span><span id="profileField"></span></div><div id="profileRows"></div></section>
+<div class="maphead"><div class="presets forecastOnly" role="group" aria-label="View extent"><button id="airfieldZoom" hidden>1 m airflow ↗</button><button data-span="2" hidden>10 m patch</button><button data-span="12">Ridge</button><button id="allSites" hidden>All sites</button><button id="eastHills" hidden>East hills</button><button data-span="34">Foothills</button><button data-span="88">Region</button></div><div id="grid">Loading grid…</div></div>
+<div id="marker" hidden><i></i><span>Ed Levin</span></div><div class="nav"><span id="north" title="North">↑</span><small>N</small><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button></div>
+<div id="probeDot" hidden></div><section id="profile" hidden><button id="closeProbe" aria-label="Close point profile">×</button><strong>Near-surface profile</strong><p id="elev"></p><p id="wind"></p><p id="materialReadout" hidden></p><div class="profileHeader"><span>AGL</span><span id="profileField"></span></div><div id="profileRows"></div></section>
 <div id="err" role="alert" hidden></div><div id="busy" role="status">Opening forecast…</div>
 <div class="mapfoot"><div class="legend forecastOnly"><div id="legendTitle"></div><div id="legendItems"></div></div><div class="mapscale"><div id="bar"></div><span id="scale"></span></div></div>
 </div>
 </main>
 <footer><button id="play" aria-label="Play forecast" disabled></button><div class="clock"><span class="eyebrow">Valid time</span><strong id="valid">—</strong></div><div class="timeline"><label for="time" class="sr">Forecast timestep</label><input id="time" type="range" min="0" max="0" value="0" disabled><div id="ticks"></div></div></footer>
 <div class="status"><span id="readout"></span><span id="replayRate" hidden>20 Hz recording · 30 FPS target</span><span>Click terrain to sample · Drag to orbit · Shift-drag to pan · Scroll to zoom</span></div>
-<script type="module" src="viewer.js?v=replay-speed-2"></script></body></html>
+<script type="module" src="viewer.js?v=launch-sites-1"></script></body></html>

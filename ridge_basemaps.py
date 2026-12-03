@@ -1,4 +1,4 @@
-"""Prepare Ed Levin survey relief and offline USDA/CDFW aerial textures."""
+"""Prepare Santa Clara County survey relief and offline USDA/CDFW aerial textures."""
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -13,7 +13,7 @@ from rasterio.transform import from_origin
 from rasterio.vrt import WarpedVRT
 from rasterio.warp import transform, transform_bounds
 
-from rasp_plot import LAUNCH
+from rasp_plot import SITES
 
 AERIAL = "https://gis.wildlife.ca.gov/images/rest/services/Base_Remote_Sensing/NAIP_2022/ImageServer/exportImage"
 CATALOG = "https://tnmaccess.nationalmap.gov/api/v1/products"
@@ -62,12 +62,12 @@ def aerial(info, lon, lat, out, cache):
     info["aerial"] = name
 
 
-def survey_terrain(out, cache):
-    # Pixel centers span +/-1.5 km around the same Ed Levin point as the forecast.
+def survey_terrain(out, cache, site=SITES["ed-levin"]):
+    # Pixel centers span +/-1.5 km around the same site as the forecast.
     dx, n = 5, 601
     half = dx*n/2
     crs = rasterio.crs.CRS.from_string(
-        f"+proj=aeqd +lat_0={LAUNCH[1]} +lon_0={LAUNCH[0]} +datum=WGS84 +units=m")
+        f"+proj=aeqd +lat_0={site.lat} +lon_0={site.lon} +datum=WGS84 +units=m")
     bounds = transform_bounds(crs, "EPSG:4326", -half, -half, half, half)
     query = requests.get(CATALOG, params={"datasets":"Digital Elevation Model (DEM) 1 meter",
                          "bbox":",".join(map(str,bounds)), "max":100}, timeout=30)

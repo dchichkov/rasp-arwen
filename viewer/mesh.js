@@ -52,3 +52,24 @@ export function nestSeam(parent,child){
   for(let j=child.ny-2;j>=0;j--)add(0,j);
   return {vertices:new Float32Array(vertices),indices:new Uint32Array(indices)};
 }
+
+// Lidar supplies heights above local ground. Put every roof on the same triangulated
+// WRF HGT surface that the renderer draws, including on locally sloping cells.
+export function buildingMesh(buffer,d){
+  if(buffer.byteLength<8)throw Error("Incomplete lidar geometry");
+  const [nv,ni]=new Uint32Array(buffer,0,2);
+  if(!nv || ni%3 || buffer.byteLength!==8+12*nv+4*ni)throw Error("Invalid lidar geometry");
+  const positions=new Float32Array(buffer,8,3*nv), vertices=new Float32Array(8*nv);
+  const indices=new Uint32Array(buffer,8+12*nv,ni);
+  for(const index of indices)if(index>=nv)throw Error("Invalid lidar triangle");
+  for(let v=0;v<nv;v++){
+    const x=positions[3*v]/1000,y=positions[3*v+1]/1000,agl=positions[3*v+2];
+    const gx=Math.max(0,Math.min(d.nx-1.00001,x*1000/d.dx+d.launch[0]));
+    const gy=Math.max(0,Math.min(d.ny-1.00001,y*1000/d.dx+d.launch[1]));
+    const i=(Math.floor(gy)*d.nx+Math.floor(gx))*3,fx=gx%1,fy=gy%1;
+    const sample=k=>fx+fy<=1?d.terrain[i+k]*(1-fx-fy)+fx*d.terrain[i+3+k]+fy*d.terrain[i+3*d.nx+k]:
+      d.terrain[i+3+k]*(1-fy)+d.terrain[i+3*d.nx+k]*(1-fx)+d.terrain[i+3*(d.nx+1)+k]*(fx+fy-1);
+    vertices.set([x,y,(sample(0)+agl)/1000,0,0,sample(1),sample(2),0],8*v);
+  }
+  return {vertices,indices};
+}

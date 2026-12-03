@@ -1,13 +1,16 @@
+import {waypointLayer} from "./waypoints.js";
 import {VolumeRenderer,shade} from "./volume.js";
 import {NativeReplay} from "./replay.js";
-import {Renderer} from "./render.js";
+import {Renderer} from "./render.js?v=airfield-flow-1";
 import {pickGround,updateProbe} from "./probe.js";
-import {edgeDistance,footprint,gridMesh,ground,nestSeam} from "./mesh.js";
+import {buildingMesh,edgeDistance,footprint,gridMesh,ground,nestSeam} from "./mesh.js";
 
 const $=id=>document.getElementById(id);
 const canvas=$("scene"), clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const params=new URLSearchParams(location.search);
-const survey=params.get("view")==="lidar";
+const survey=["lidar","buildings"].includes(params.get("view"));
+let siteMarkers;
+let inspectionDomain,roofs,roofRequest;
 const state={x:0,y:0,span:12,az:-.64,pitch:.49,exag:2.5,field:0,mode:"volume",frame:0,height:0,
   thresholds:[160,50,40],basemap:params.get("basemap")||(survey?"aerial":"terrain")};
 let manifest,renderer,active,patch,previewBounds,volume,job=0,requested="",timer,playing=false,raf=0;
@@ -57,7 +60,13 @@ function syncControls(d,height){
   document.querySelectorAll("[data-field]").forEach(b=>b.setAttribute("aria-pressed",Number(b.dataset.field)===state.field));
   document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.mode===state.mode));
   const preset=inner() && state.span<=3.4 && edgeDistance(inner().bounds,state.x,state.y)>=0?2:d.dx===100?12:d.dx===500?34:88;
-  document.querySelectorAll("[data-span]").forEach(b=>b.setAttribute("aria-pressed",Number(b.dataset.span)===preset));
+  const hills=manifest.eastHillsCamera;
+  const atHills=hills && Math.hypot(state.x-hills.x,state.y-hills.y)<.05 && Math.abs(state.span-hills.span)<.05;
+  const sites=manifest.sitesCamera;
+  const atSites=sites && Math.hypot(state.x-sites.x,state.y-sites.y)<.05 && Math.abs(state.span-sites.span)<.05;
+  $("allSites").setAttribute("aria-pressed",Boolean(atSites));
+  $("eastHills").setAttribute("aria-pressed",Boolean(atHills));
+  document.querySelectorAll("[data-span]").forEach(b=>b.setAttribute("aria-pressed",!atHills && !atSites && Number(b.dataset.span)===preset));
   $("description").textContent=fieldDescription(d);
   $("thresholdControl").hidden=slice; $("threshold").value=threshold; $("thresholdValue").value=threshold+" ft/min";
   $("heightLabel").textContent=slice?"Slice height":"Volume ceiling";
@@ -82,14 +91,27 @@ function syncControls(d,height){
 }
 function basemapControls(d){
   const selector=$("basemap");
-  for(const option of selector.options) option.disabled=option.value!=="terrain" && !d[option.value];
-  const selected=state.basemap!=="terrain" && d[state.basemap]?state.basemap:"terrain";
+  $("buildingControl").hidden=!manifest.buildings || (!survey && !inner());
+  const hasCover=Boolean(d.cover || inner()?.cover);
+  for(const option of selector.options){
+    option.disabled=option.value==="cover"?!hasCover:option.value!=="terrain" && !d[option.value];
+    if(option.value==="cover")option.hidden=!manifest.coverLegend;
+    if(option.value==="sourceCover")option.hidden=!d.sourceCover;
+  }
+  const selected=state.basemap!=="terrain" && (d[state.basemap] || (state.basemap==="cover" && hasCover))?state.basemap:"terrain";
   selector.value=selected;
-  $("basemapControl").hidden=!d.aerial && !d.chart;
-  $("readout").textContent=(survey?"USGS 1 m lidar · 5 m mesh":inner()?"D03 100 m / D04 10 m":d.id.toUpperCase()+" · "+d.dx+" m forecast")+
-    " · "+state.exag+"× vertical"+(selected==="aerial"?" · USDA NAIP 2022 / CDFW":"");
+  $("coverKey").hidden=selected!=="cover" && selected!=="sourceCover";
+  if(manifest.modelSurface){
+    $("coverTitle").textContent=selected==="sourceCover"?"Source land cover":manifest.coverTitle;
+    $("coverUse").textContent=(selected==="sourceCover"?"Classified source mosaic. ":manifest.coverUsage+" ")+manifest.coverCredit;
+  }
+  $("basemapControl").hidden=!d.aerial && !d.chart && !hasCover;
+  const contour=d.dx===10?5:d.dx===100?25:d.dx===500?50:100;
+  $("readout").textContent=(survey?(manifest.inspectionDomain?"ArWen forecast terrain · "+d.dx+" m":"USGS 1 m lidar · 5 m mesh"):inner()?"D03 100 m / D04 10 m":d.id.toUpperCase()+" · "+d.dx+" m forecast")+
+    " · "+state.exag+"× vertical"+(selected==="aerial"?" · USDA NAIP 2022 / CDFW":
+      selected==="cover" || selected==="sourceCover"?(inner()?" · 5 / 25 m contours":" · "+contour+" m contours"):"");
   if(inner() && selected!=="terrain" && inner()[selected])loadTexture(inner(),selected);
-  loadTexture(d,selected);
+  if(d[selected])loadTexture(d,selected);
 }
 function loadTexture(d,selected){
   if(selected==="terrain" || d.textures[selected])return;
@@ -97,7 +119,7 @@ function loadTexture(d,selected){
   const img=new Image();
   img.src=d[selected];
   img.decode().then(()=>{
-    d.textures[selected].image=renderer.texture(img);paint();
+    d.textures[selected].image=renderer.texture(img,selected==="cover" && Boolean(d.materialFractions));paint();
   }).catch(()=>{
     delete d.textures[selected];
     if((active===d || inner()===d) && state.basemap===selected){
@@ -125,10 +147,20 @@ function draw(){
   function drawLayer(d,mesh,style,offset){
     const tex=d.textures[state.basemap]?.image,photo=Boolean(tex && state.basemap==="aerial");
     const mask=nested?(d===active?1:2):(bounds?3:0);
-    renderer.draw(mesh,style,offset,tex,state.field,state.field===2?100:200,photo,mask,bounds);
+    const cells=state.basemap==="cover" && d.materialFractions;
+    const cover=state.basemap==="cover" || state.basemap==="sourceCover";
+    const interval=d.dx===10?.005:d.dx===100?.025:d.dx===500?.05:.1;
+    renderer.draw(mesh,style,offset,tex,state.field,state.field===2?100:200,photo,mask,bounds,cells?d.cellUv:null,cover?interval:0);
   }
   for(const d of layers)drawLayer(d,d.mesh,0,0);
+  if(nested && manifest.airportFlowBoundsKm){
+    renderer.draw(nested.mesh,3,.0005,null,0,1,false,5,manifest.airportFlowBoundsKm);
+  }
   if(nested)renderer.draw(nested.seam,0,0,null,0,1,false,4,bounds);
+  if((survey || nested) && roofs && $("buildings").checked){
+    const tex=inspectionDomain.textures[state.basemap]?.image;
+    renderer.draw(roofs,2,0,tex,0,1,Boolean(tex && state.basemap==="aerial"));
+  }
   if(!survey && state.mode==="slice"){
     const offset=levelFor(active)*.0003048;
     for(const d of layers){
@@ -157,6 +189,15 @@ function draw(){
   const my=(1-dot(delta,cam.upAxis)/cam.extent[1])*canvas.clientHeight/2;
   $("marker").hidden=mx<5||my<30||mx>canvas.clientWidth-60||my>canvas.clientHeight-48;
   $("marker").style.left=mx+"px"; $("marker").style.top=my+"px";
+  if(siteMarkers){
+    $("marker").hidden=true;
+    siteMarkers(cam,point=>{
+      const grid=nested && point.cells[nested.id]?nested:active,ij=point.cells[grid.id];
+      if(!ij)return null;
+      const x=(ij[0]-grid.launch[0])*grid.dx/1000,y=(ij[1]-grid.launch[1])*grid.dx/1000;
+      return [x,y,ground(grid,x,y)*state.exag/1000];
+    });
+  }
   $("probeDot").hidden=!probe;
   if(probe){
     const {domain:d,ij:[i,j]}=probe, delta=[(i-d.launch[0])*d.dx/1000-cam.focus[0],
@@ -184,9 +225,31 @@ async function getFrame(d,i) {
   }
   return cache.get(name);
 }
+function showMaterials(){
+  const target=$("materialReadout"),point=probe,d=point?.domain;
+  target.hidden=true;
+  if(!d?.materialFractions)return;
+  function display(values){
+    if(point!==probe)return;
+    const classes=manifest.coverLegend, width=classes.length;
+    const index=(point.ij[1]*d.nx+point.ij[0])*width;
+    const parts=classes.map((item,i)=>[item.name,100*values[index+i]])
+      .filter(([,p])=>p>=.05).sort((a,b)=>b[1]-a[1]);
+    target.textContent="Surface · cell "+(point.ij[0]+1)+", "+(point.ij[1]+1)+" · "+parts.map(([name,p])=>name+" "+p.toFixed(1)+"%").join(" · ");
+    target.hidden=false;
+  }
+  if(d.fractionValues){display(d.fractionValues);return;}
+  d.pendingFractions??=get(d.materialFractions).then(buffer=>{
+    const values=new Float32Array(buffer);
+    if(values.length!==d.nx*d.ny*manifest.coverLegend.length)throw Error("Incomplete surface fractions for "+d.id);
+    d.fractionValues=values;return values;
+  }).catch(error=>{d.pendingFractions=null;throw error;});
+  d.pendingFractions.then(display).catch(fail);
+}
 function showProfile(){
   const d=probe?.domain||active,frame=shown.get(d);
   updateProbe(d,probe?.ij,frame?.values,manifest.heightsFt,state.field,frame?.wind,Boolean(replay));
+  showMaterials();
 }
 function selectReplay(field){
   const choice=replayChoices.get(field);
@@ -240,7 +303,7 @@ function refreshReplay(playbackTick=false){
 function refresh(){
   if(!manifest || !renderer)return;
   if(survey){
-    active=manifest.survey;basemapControls(active);paint();return;
+    active=inspectionDomain;basemapControls(active);paint();return;
   }
   if(replay){refreshReplay();return;}
   const d=domainForCamera(),height=levelFor(d),top=manifest.heightsFt.indexOf(height);
@@ -367,7 +430,11 @@ function events(){
   };
   $("height").onchange=e=>{state.height=+e.target.value;refresh();};
   $("threshold").oninput=e=>{state.thresholds[state.field]=+e.target.value;refresh();};
-  $("basemap").onchange=e=>{state.basemap=e.target.value;$("err").hidden=true;basemapControls(active);paint();};
+  $("basemap").onchange=e=>{
+    state.basemap=e.target.value;
+    const url=new URL(location.href);url.searchParams.set("basemap",state.basemap);history.replaceState(null,"",url);
+    $("err").hidden=true;basemapControls(active);paint();
+  };
   $("exag").onchange=e=>{state.exag=+e.target.value;refresh();};
   document.querySelectorAll("[data-field]").forEach(b=>b.onclick=()=>{
     const field=Number(b.dataset.field);
@@ -402,8 +469,9 @@ function events(){
       if(survey){
         $("profile").hidden=!probe;
         if(probe){
+          showMaterials();
           const elevation=active.terrain[3*(probe.ij[1]*active.nx+probe.ij[0])];
-          $("elev").textContent=Math.round(elevation/.3048).toLocaleString()+" ft NAVD88 · "+elevation.toFixed(1)+" m";
+          $("elev").textContent=Math.round(elevation/.3048).toLocaleString()+(manifest.inspectionDomain?" ft MSL · ":" ft NAVD88 · ")+elevation.toFixed(1)+" m";
         }
       }else showProfile();
       paint();
@@ -424,27 +492,86 @@ async function init(){
   renderer=new Renderer(canvas);
   if(!survey)volume=new VolumeRenderer(renderer.gl);
   const m=await get("manifest.json","json");
-  if(survey && !m.survey)throw Error("This export does not include local lidar terrain.");
-  if(!["terrain","chart","aerial"].includes(state.basemap))state.basemap="terrain";
-  await Promise.all((survey?[m.survey]:m.domains).map(async d=>{
+  if(m.defaultForecast && !params.has("archive")){
+    const target=new URL(m.defaultForecast,location.href);target.search=location.search;location.replace(target);return;
+  }
+  if(m.waypoints)siteMarkers=waypointLayer(canvas,m.waypoints);
+  if(m.updatedForecast){$("updatedForecast").href=m.updatedForecast;$("updatedForecast").hidden=false;}
+  if(m.site){
+    document.title=m.site.name+" · RASP Ridge Explorer";
+    document.querySelector(".site h1").textContent=m.site.name;
+    document.querySelector(".site .eyebrow").textContent="California · "+m.site.region;
+    document.querySelector("#marker span").textContent=m.site.name;
+  }
+  inspectionDomain=m.inspectionDomain?m.domains.find(d=>d.id===m.inspectionDomain):m.survey;
+  if(survey && !inspectionDomain)throw Error("This export has no inspection view.");
+  if(m.coverLegend){
+    $("coverTitle").textContent=m.coverTitle || "San José surface cover · 2012";
+    for(const item of m.coverLegend){
+      const label=document.createElement("span"),dot=document.createElement("i");
+      dot.className="swatch";dot.style.background=item.color;label.append(dot,item.name);$("coverClasses").append(label);
+    }
+    $("coverUse").textContent=[m.coverUsage,m.coverCredit].filter(Boolean).join(" · ");
+  }
+  if(m.modelSurface){
+    if(!survey && !params.has("basemap"))state.basemap="cover";
+    state.exag=1;$("exag").value="1";
+    $("fractionFile").hidden=false;$("fractionFile").href=m.modelSurface;
+  }
+  if(!["terrain","chart","aerial","cover","sourceCover"].includes(state.basemap))state.basemap="terrain";
+  await Promise.all((survey?[inspectionDomain]:m.domains).map(async d=>{
     d.terrain=new Float32Array(await get(d.id+"-terrain.bin"));
     if(d.terrain.length!==3*d.nx*d.ny)throw Error("Incomplete terrain "+d.id);
     d.minZ=Infinity;d.maxZ=-Infinity;
     for(let i=0;i<d.terrain.length;i+=3){d.minZ=Math.min(d.minZ,d.terrain[i]/1000);d.maxZ=Math.max(d.maxZ,d.terrain[i]/1000);}
     d.base=gridMesh(d);d.mesh=renderer.mesh(d.base,true);
     d.textures={};
+    d.cellUv=[1000/(d.dx*d.nx),1000/(d.dx*d.ny),(d.launch[0]+.5)/d.nx,(d.launch[1]+.5)/d.ny];
   }));
   manifest=m;
-  $("surveyLink").hidden=!m.survey;
+  if(m.inspectionDomain){
+    state.exag=1;$("exag").value="1";
+  }
+  if(m.airportFlowComparison && !m.airportFlow){
+    $("flowLink").href=m.airportFlowComparison;$("flowLink").hidden=false;
+    $("flowLink").textContent="Compare 1 m hangar airflow →";
+  }
+  if(m.airportFlow){
+    $("flowLink").href=m.airportFlow;$("flowLink").hidden=false;
+    if(m.flowLabel){$("flowLink").textContent=m.flowLabel+" →";$("airfieldZoom").textContent="1 m launch ↗";}
+    $("airfieldZoom").hidden=false;$("airfieldZoom").onclick=()=>location.assign(m.airportFlow);
+    if(params.get("view")==="airfield"){location.replace(m.airportFlow);return;}
+  }
+  $("surveyLink").hidden=!inspectionDomain;
+  if(m.inspectionDomain && !m.buildings)$("surveyLink").textContent="Inspect forecast ground →";
+  if(m.buildings){
+    $("surveyLink").href="?view=buildings";
+    $("surveyLink").textContent="Inspect lidar buildings →";
+    const toggle=$("buildings");
+    toggle.checked=params.has("buildings")?params.get("buildings")==="1":survey;
+    async function toggleRoofs(){
+      if(toggle.checked && !roofs){
+        roofRequest??=get(m.buildings).then(bytes=>renderer.mesh(buildingMesh(bytes,inspectionDomain),true));
+        try{roofs=await roofRequest;}catch(error){roofRequest=null;toggle.checked=false;fail(error);return;}
+      }
+      paint();
+    }
+    toggle.onchange=()=>{
+      const url=new URL(location.href);url.searchParams.set("buildings",toggle.checked?"1":"0");
+      history.replaceState(null,"",url);toggleRoofs();
+    };
+    if(toggle.checked)await toggleRoofs();
+  }
   if(survey){
     document.body.classList.add("survey");
-    Object.assign(state,{span:2.1,exag:1});
+
+    Object.assign(state,m.buildings?{span:.85,x:.16,y:.17,exag:1}:{span:2.1,exag:1});
     $("exag").value=1;
     $("surveyLink").href="./?basemap=aerial";$("surveyLink").textContent="Return to forecast →";
-    $("grid").textContent="5 m terrain mesh";
-    $("date").textContent="Santa Clara County · 2020 lidar";
-    document.querySelector(".model").textContent="USGS / Bare-earth survey";
-    document.querySelector("#profile strong").textContent="Survey elevation";
+    $("grid").textContent=m.inspectionDomain?inspectionDomain.dx+" m forecast terrain":"5 m terrain mesh";
+    $("date").textContent=m.buildings || !m.inspectionDomain?"Santa Clara County · 2020 lidar":"Forecast terrain";
+    document.querySelector(".model").textContent=m.buildings?"Lidar buildings / Visual reference":m.inspectionDomain?"ArWen / Model ground":"USGS / Bare-earth survey";
+    document.querySelector("#profile strong").textContent=m.inspectionDomain?"Forecast ground elevation":"Survey elevation";
     document.querySelector(".profileHeader").hidden=true;
     $("busy").hidden=true;events();refresh();return;
   }
@@ -454,7 +581,7 @@ async function init(){
     patch.bounds=footprint(patch);
     patch.seam=renderer.mesh(nestSeam(m.domains.find(d=>d.dx===100),patch));
     document.querySelector('[data-span="2"]').hidden=false;
-    Object.assign(state,{span:7,exag:1,basemap:params.get("basemap")||(patch.aerial?"aerial":"terrain")});
+    Object.assign(state,{span:7,exag:1,basemap:params.get("basemap")||(m.modelSurface?"cover":patch.aerial?"aerial":"terrain")});
     $("exag").value=1;
     document.querySelector(".model").textContent="ArWen / 10 m test run";
   }
@@ -468,6 +595,15 @@ async function init(){
     }).catch(()=>{}); // The benchmark is an optional separate local export.
   }
   const replayView=params.get("view")==="replay";
+  if(m.sitesCamera && !replayView){
+    $("allSites").hidden=false;$("allSites").onclick=()=>easeCamera(m.sitesCamera);
+    if(params.get("extent")==="sites")Object.assign(state,m.sitesCamera);
+  }
+  if(m.eastHillsCamera && !replayView){
+    $("eastHills").hidden=false;
+    $("eastHills").onclick=()=>easeCamera(m.eastHillsCamera);
+    if(params.get("extent")==="hills")Object.assign(state,m.eastHillsCamera);
+  }
   $("replayLink").hidden=!m.nativeReplay && !m.nativeLiftSinkReplay;
   if(m.nativeLiftSinkReplay)$("replayLink").href="?view=replay&field=lift-sink";
   if(replayView){
@@ -494,11 +630,15 @@ async function init(){
     document.querySelector(".model").textContent="ArWen / Native-step replay";
     document.querySelectorAll("[data-field]").forEach(b=>b.hidden=!replayChoices.has(Number(b.dataset.field)));
     document.querySelectorAll('[data-span="34"],[data-span="88"]').forEach(b=>b.hidden=true);
-    $("surveyLink").hidden=true;
+    $("surveyLink").hidden=!m.buildings;
     $("replayLink").href="./";$("replayLink").textContent="Return to forecast →";
     $("archiveLink").hidden=false;
     $("time").setAttribute("aria-label","Native 0.05 second timestep");
-  }else state.frame=m.times.length-1;
+  }else {
+    state.frame=m.times.length-1;
+    const span={region:88,foothills:34,ridge:12,patch:2}[params.get("extent")];
+    if(span)state.span=span;
+  }
   $("time").max=replay?replay.count-1:state.frame;$("time").disabled=$("play").disabled=m.times.length<2;
   $("height").add(new Option("Auto · zoom","0"));
   for(const ft of m.heightsFt)$("height").add(new Option(ft.toLocaleString()+" ft",ft));
@@ -511,6 +651,8 @@ async function init(){
     if(m.times.length>8 && i!==0 && i!==m.times.length-1)continue;
     const label=document.createElement("span");label.textContent=fmt(t);$("ticks").append(label);
   }
+  const vertical=params.get("vertical");
+  if(["1","2.5","5"].includes(vertical)){state.exag=Number(vertical);$("exag").value=vertical;}
   events();refresh();
 }
 init().catch(fail);

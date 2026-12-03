@@ -1,4 +1,4 @@
-"""Export one complete Ed Levin nested forecast for the browser viewer."""
+"""Export one complete nested forecast for the browser viewer."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -11,7 +11,7 @@ from netCDF4 import Dataset
 from PIL import Image
 from scipy.ndimage import uniform_filter
 
-from rasp_plot import (GRAVITY, LAUNCH, MS_TO_FPM, MS_TO_KT, at_height, destagger,
+from rasp_plot import (GRAVITY, SITES, MS_TO_FPM, MS_TO_KT, at_height, destagger,
                        frame_inventory, read, sectional_image, wind_rotation)
 
 # Denser sampling in the first few hundred feet. These are interpolated AGL surfaces.
@@ -78,16 +78,16 @@ def surface_wind(nc, index):
     return (np.stack([u*cos - v*sin, u*sin + v*cos], axis=-1) * MS_TO_KT).astype("<f4")
 
 
-def geometry(nc, index, out, domain, sectional, basemap_cache):
+def geometry(nc, index, out, domain, sectional, basemap_cache, site):
     lon, lat, terrain = [read(nc, key, index) for key in ("XLONG", "XLAT", "HGT")]
-    y, x = np.unravel_index(np.argmin(((lon - LAUNCH[0])*np.cos(np.deg2rad(LAUNCH[1])))**2
-                                      + (lat - LAUNCH[1])**2), lon.shape)
+    y, x = np.unravel_index(np.argmin(((lon - site.lon)*np.cos(np.deg2rad(site.lat)))**2
+                                      + (lat - site.lat)**2), lon.shape)
     ny, nx = lon.shape
     if not (0 < x < nx-1 and 0 < y < ny-1):
-        raise ValueError("Ed Levin is outside the grid interior")
+        raise ValueError(f"{site.name} is outside the grid interior")
     jac = [[lon[y,x+1]-lon[y,x], lon[y+1,x]-lon[y,x]],
            [lat[y,x+1]-lat[y,x], lat[y+1,x]-lat[y,x]]]
-    launch = np.array([x,y]) + np.linalg.solve(jac, [LAUNCH[0]-lon[y,x], LAUNCH[1]-lat[y,x]])
+    launch = np.array([x,y]) + np.linalg.solve(jac, [site.lon-lon[y,x], site.lat-lat[y,x]])
     info = dict(id=domain, nx=nx, ny=ny, dx=int(nc.DX), launch=launch.tolist())
     uv = [(lon-lon.min()) / np.ptp(lon), (lat.max()-lat) / np.ptp(lat)]
     if basemap_cache:
@@ -102,8 +102,8 @@ def geometry(nc, index, out, domain, sectional, basemap_cache):
     return info
 
 
-def export(run, out, sectional, basemap_cache=None, start=None, end=None):
-    manifest = {"heightsFt": HEIGHTS_FT.tolist(), "domains": [], "source": run.name}
+def export(run, out, sectional, basemap_cache=None, start=None, end=None, site=SITES["ed-levin"]):
+    manifest = {"heightsFt": HEIGHTS_FT.tolist(), "domains": [], "source": run.name, "site": site._asdict()}
     domains = DOMAINS.copy()
     if any(p.is_file() and p.suffix in {"", ".nc", ".nc4"} for p in run.rglob("wrfout_d04_*")):
         domains["d04"] = 10
@@ -124,14 +124,23 @@ def export(run, out, sectional, basemap_cache=None, start=None, end=None):
                 if not np.isclose(float(nc.DX), dx):
                     raise ValueError(f"Unexpected {domain} grid spacing")
                 if frame == 0:
-                    manifest["domains"].append(geometry(nc, index, out, domain, sectional, basemap_cache))
-                fields = volume(nc, index, read(nc, "HGT", index))
+                    manifest["domains"].append(geometry(nc, index, out, domain, sectional, basemap_cache, site))
+                    stored_ground = np.fromfile(out / f"{domain}-terrain.bin", "<f4").reshape(nc["HGT"].shape[-2:] + (3,))[:, :, 0]
+                terrain = read(nc, "HGT", index)
+                if not np.array_equal(stored_ground, terrain):
+                    raise ValueError(f"{domain} rendered ground differs from model HGT at {time}")
+                fields = volume(nc, index, terrain)
                 fields.tofile(out / f"{domain}-{frame}.bin")
                 surface_wind(nc, index).tofile(out / f"{domain}-{frame}-wind.bin")
             print(f"{domain} {time} UTC", flush=True)
-    if basemap_cache:
+    if site == SITES["rhv"]:
+        manifest["inspectionDomain"] = next(reversed(domains))
+        manifest["eastHillsCamera"] = {"x": 6, "y": 1.8, "span": 8, "az": -1.12, "pitch": .32}
+    elif site == SITES["ed-levin-300"]:
+        manifest["inspectionDomain"] = next(reversed(domains))
+    elif basemap_cache:
         from ridge_basemaps import survey_terrain
-        manifest["survey"] = survey_terrain(out, basemap_cache)
+        manifest["survey"] = survey_terrain(out, basemap_cache, site)
     for asset in Path(__file__).with_name("viewer").iterdir():
         if asset.is_file():
             shutil.copyfile(asset, out / asset.name)
@@ -148,9 +157,10 @@ if __name__ == "__main__":
     parser.add_argument("run", type=Path, help="one run containing d01, d02 and d03 history")
     parser.add_argument("--out", type=Path, required=True, help="new directory for the static site")
     parser.add_argument("--sectional", type=Path)
-    parser.add_argument("--basemap-cache", type=Path, help="add Ed Levin lidar relief and NAIP aerials; cache imagery here")
+    parser.add_argument("--basemap-cache", type=Path, help="add Santa Clara County lidar relief and NAIP aerials; cache imagery here")
     parser.add_argument("--from-utc", type=utc_timestamp, help="First valid time to export, inclusive")
     parser.add_argument("--through-utc", type=utc_timestamp, help="Last valid time to export, inclusive")
+    parser.add_argument("--site", choices=SITES, default="ed-levin")
     args = parser.parse_args()
     if args.out.exists():
         parser.error("--out already exists; select a new directory")
@@ -158,5 +168,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=args.out.parent) as tmp:
         site = Path(tmp) / "site"
         site.mkdir()
-        export(args.run, site, args.sectional, args.basemap_cache, args.from_utc, args.through_utc)
+        export(args.run, site, args.sectional, args.basemap_cache, args.from_utc, args.through_utc, SITES[args.site])
         site.rename(args.out)

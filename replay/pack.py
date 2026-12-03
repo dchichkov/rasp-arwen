@@ -1,4 +1,4 @@
-"""Pack a native Ed Levin capture and index its actual NetCDF-4 frame chunks for HTTP."""
+"""Pack a native 10 m capture and index its actual NetCDF-4 frame chunks for HTTP."""
 import argparse
 import ctypes as C
 from datetime import datetime, timedelta, timezone
@@ -109,7 +109,8 @@ def pack(scratch, run, site, field="turbulence", start_second=None, duration=60,
         with netCDF4.Dataset(path,'w') as nc:
             for dim,n in [('time',len(frames)),('height',len(HEIGHTS)),('y',ny),('x',nx)]: nc.createDimension(dim,n)
             nc.source=run.name
-            nc.title=f'Ed Levin 10 m native-step {field} replay'
+            site_name = parent.get("site", {}).get("name", "Ed Levin")
+            nc.title=f'{site_name} 10 m native-step {field} replay'
             t=nc.createVariable('time','f8',('time',))
             t.units='seconds since '+model_start.strftime('%Y-%m-%d %H:%M:%S UTC')
             t[:]=np.asarray(steps)/20

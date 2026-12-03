@@ -1,0 +1,4 @@
+aside section p{font-size:13px;line-height:1.5;color:#435c52}#point{border-top:1px solid var(--line);padding-top:12px;color:var(--ink)}#back{color:var(--leaf);font-size:13px}#ramp{height:8px;width:155px;margin:6px 0 3px}#range{font:11px ui-monospace,monospace;display:flex;justify-content:space-between}#time{width:100%}#busy[hidden],#err[hidden]{display:none}#scene{touch-action:none}
+
+#sitesLink:not([hidden]){display:block;margin-top:9px;color:var(--leaf);font-size:13px}
+.fields button[hidden]{display:none}

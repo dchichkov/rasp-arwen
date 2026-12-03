@@ -7,3 +7,6 @@
 #surveyLink,.runLink{display:inline-block;margin-top:13px;color:var(--leaf);font-size:13px}.survey .forecastOnly,.survey footer{display:none}.survey{grid-template-rows:54px minmax(0,1fr) 30px}.survey .maphead,.survey .mapfoot{justify-content:flex-end}
 
 #legendItems:has(.speedRow){display:grid;gap:4px}.speedRow{display:flex;align-items:center;gap:9px}.speedRow b{font-weight:500;min-width:32px}.speedRow span{min-width:38px}
+
+#coverKey{font-size:11px;margin-top:10px}#coverClasses{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px}#coverUse{font-size:11px}
+.waypoints{position:absolute;inset:0;overflow:hidden;pointer-events:none}.waypoints svg{position:absolute;inset:0;width:100%;height:100%}.waypoints line{stroke:#304f49;stroke-width:1.2}.waypoints i,.waypoints span{position:absolute}.waypoints i{width:9px;height:9px;border-radius:50%;transform:translate(-50%,-50%);background:#a44f2d;border:2px solid white;box-shadow:0 0 0 1px #4b4238}.waypoints i.landing{background:#237b79}.waypoints span{white-space:nowrap;color:#1e342c;background:#fffffff0;border:1px solid #9caea1;border-radius:3px;padding:2px 5px;font:600 11px/1.2 sans-serif}.maphead,.nav,.mapfoot{z-index:2}.waypoints [hidden]{display:none}

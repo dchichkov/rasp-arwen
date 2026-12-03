@@ -1,7 +1,8 @@
-"""Read ArWen WRF history and plot preliminary Ed Levin BLIPMAP products."""
+"""Read ArWen WRF history and plot preliminary RASP-style products."""
 import argparse
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 import matplotlib.pyplot as plt
 from matplotlib.colors import BoundaryNorm
@@ -13,7 +14,20 @@ GRAVITY = 9.81
 M_TO_FT = 1 / 0.3048
 MS_TO_FPM = 60 * M_TO_FT
 MS_TO_KT = 3600 / 1852
-LAUNCH = (-121.8613, 37.4754)
+
+
+class Site(NamedTuple):
+    name: str
+    region: str
+    lon: float
+    lat: float
+
+
+SITES = {
+    "ed-levin": Site("Ed Levin", "Diablo Range", -121.8613, 37.4754),
+    "ed-levin-300": Site("Ed Levin", "Diablo Range", -121.864628, 37.461134),
+    "rhv": Site("Reid–Hillview (KRHV)", "Santa Clara Valley", -121.819833, 37.332833),
+}
 
 
 def read(nc, name, index):
@@ -197,7 +211,7 @@ def sectional_image(path, lon, lat, size=700):
     return image, (west, east, south, north)
 
 
-def draw(path, domain, valid, lon, lat, terrain, products, sectional):
+def draw(path, domain, valid, lon, lat, terrain, products, sectional, site=SITES["ed-levin"]):
     boundaries = {
         "ft/min": np.arange(0, 551, 50),
         "ft MSL": np.arange(0, 10501, 1000),
@@ -224,12 +238,12 @@ def draw(path, domain, valid, lon, lat, terrain, products, sectional):
         if wind:
             ax.barbs(lon[skip], lat[skip], wind[0][skip] * MS_TO_KT,
                      wind[1][skip] * MS_TO_KT, length=3.8, linewidth=0.4)
-        ax.plot(*LAUNCH, "o", markersize=4, color="white", markeredgecolor="black")
+        ax.plot(site.lon, site.lat, "o", markersize=4, color="white", markeredgecolor="black")
         ax.set_aspect(1 / np.cos(np.deg2rad(lat.mean())))
         ax.set_title(name, fontsize=10, loc="left")
         ax.tick_params(labelsize=7)
         fig.colorbar(plot, ax=ax, shrink=0.74, label=units, extend="both")
-    fig.suptitle(f"Ed Levin · {domain} · {valid:%Y-%m-%d %H:%M} UTC", fontsize=16)
+    fig.suptitle(f"{site.name} · {domain} · {valid:%Y-%m-%d %H:%M} UTC", fontsize=16)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=140)
     plt.close(fig)
@@ -244,7 +258,9 @@ def main():
     parser.add_argument("--min-lead", type=int, default=0, help="minimum last lead in minutes")
     parser.add_argument("--sectional", type=Path, help="optional FAA sectional GeoTIFF")
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--site", choices=SITES, default="ed-levin")
     args = parser.parse_args()
+    site = SITES[args.site]
     try:
         frames = frame_inventory(args.history, args.domain)
         first, last = min(frames), max(frames)
@@ -260,10 +276,10 @@ def main():
             if args.dx and not np.isclose(dx, args.dx):
                 raise ValueError(f"DX={dx:g} m, expected {args.dx:g} m")
             lat, lon, terrain = (read(nc, name, index) for name in ("XLAT", "XLONG", "HGT"))
-            if not (lat.min() < LAUNCH[1] < lat.max() and lon.min() < LAUNCH[0] < lon.max()):
-                raise ValueError("Ed Levin launch is outside the history grid")
+            if not (lat.min() < site.lat < lat.max() and lon.min() < site.lon < lon.max()):
+                raise ValueError(f"{site.name} is outside the history grid")
             products = diagnostics(nc, index, lat, lon, terrain)
-        draw(args.out, args.domain, valid, lon, lat, terrain, products, args.sectional)
+        draw(args.out, args.domain, valid, lon, lat, terrain, products, args.sectional, site)
     except (ValueError, KeyError, OSError) as error:
         parser.exit(1, f"rasp_plot: {error}\n")
     print(f"{args.domain} DX={dx:g} m, {lon.shape[1]}×{lon.shape[0]}, "

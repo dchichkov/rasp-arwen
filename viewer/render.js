@@ -5,6 +5,7 @@ layout(location=2) in vec2 chartUv;
 layout(location=3) in float field;
 uniform vec3 rightAxis, upAxis, toward, focus;
 uniform vec2 extent;
+uniform vec4 cellUv;
 uniform float exaggeration, offsetKm;
 out vec3 world;
 out vec2 slopeV, uv;
@@ -13,14 +14,14 @@ void main() {
  world=vec3(position.xy, (position.z+offsetKm)*exaggeration);
  vec3 delta=world-focus;
  gl_Position=vec4(dot(delta,rightAxis)/extent.x,dot(delta,upAxis)/extent.y,-dot(delta,toward)/160.,1.);
- slopeV=slope; uv=chartUv; value=field;
+ slopeV=slope; uv=cellUv.x>0. ? position.xy*cellUv.xy+cellUv.zw : chartUv; value=field;
 }`;
 const fragment = `#version 300 es
 precision highp float;
 in vec3 world;
 in vec2 slopeV, uv;
 in float value;
-uniform float exaggeration, offsetKm, threshold;
+uniform float exaggeration, offsetKm, threshold, coverContourKm;
 uniform int style, channel, nestMode;
 uniform vec4 nestBounds;
 uniform bool chartOn, photoOn;
@@ -40,6 +41,23 @@ void main() {
    float line=abs(fract(h/stepH+.5)-.5)/max(fwidth(h/stepH),.001);
    c*=1.-.18*(1.-smoothstep(.25,1.05,line))*smoothstep(.012,.04,h);
    if(photoOn) c=texture(chart,uv).rgb*(.91+.09*max(dot(n,sun),0.));
+   if(coverContourKm>0. && chartOn){
+     // Grazing illumination and elevation contours reveal model slopes on flat-color maps.
+     vec3 light=normalize(vec3(-.74,.56,.37));
+     float lighting=clamp(.64+.98*dot(n,light),.47,1.28);
+     float interval=h/coverContourKm;
+     float delta=max(fwidth(interval),.00001);
+     float ink=(1.-smoothstep(.35,1.05,abs(fract(interval+.5)-.5)/delta))
+               *(1.-smoothstep(.25,.65,delta));
+     c=texture(chart,uv).rgb*lighting*(1.-.23*ink);
+   }
+   if(style==2){
+     vec3 face=normalize(cross(dFdx(world),dFdy(world)));
+     if(!gl_FrontFacing)face=-face;
+     float lighting=.62+.38*abs(dot(face,sun));
+     vec3 roof=photoOn?texture(chart,uv).rgb:vec3(.74,.72,.69);
+     c=(abs(face.z)>.55?roof:vec3(.64,.62,.59))*lighting;
+   }
    if(style==1){
      vec3 paint=(channel==2)?vec3(.60,.35,.80):value<0.?vec3(.19,.58,.78):vec3(.97,.40,.16);
      float intensity=clamp(abs(value)/threshold,0.,1.);
@@ -50,6 +68,10 @@ void main() {
    if(nestMode==1 && min(distanceKm.x,distanceKm.y)>0.)discard;
    vec2 pixels=distanceKm/max(fwidth(world.xy),vec2(.000001));
    float edge=abs(min(pixels.x,pixels.y));
+   if(nestMode==5){
+     if(edge>1.4)discard;
+     color=vec4(.06,.36,.42,1.);return;
+   }
    c=mix(c,vec3(.06,.22,.20),1.-smoothstep(1.3,2.6,edge));
    c=mix(c,vec3(.84,1.,.88),1.-smoothstep(.35,1.4,edge));
    if(nestMode==4)c=vec3(.24,.38,.32);
@@ -60,7 +82,8 @@ void main() {
 export class Renderer {
   constructor(canvas) {
     this.canvas=canvas;
-    const gl=canvas.getContext("webgl2",{alpha:false,antialias:true});
+    // The map redraws on demand; retain its pixels when sidebar and map controls repaint.
+    const gl=canvas.getContext("webgl2",{alpha:false,antialias:true,preserveDrawingBuffer:true});
     if(!gl) throw Error("This browser needs WebGL 2 enabled to display the forecast.");
     this.gl=gl;
     const program=gl.createProgram();
@@ -73,11 +96,11 @@ export class Renderer {
     if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
     this.program=program;gl.useProgram(program);
     this.u=Object.fromEntries(["rightAxis","upAxis","toward","focus","extent","exaggeration","offsetKm",
-      "nestMode","nestBounds","threshold","style","channel","chartOn","photoOn"].map(k=>[k,gl.getUniformLocation(program,k)]));
+      "coverContourKm","cellUv","nestMode","nestBounds","threshold","style","channel","chartOn","photoOn"].map(k=>[k,gl.getUniformLocation(program,k)]));
     gl.enable(gl.DEPTH_TEST); gl.clearColor(.864,.899,.861,1);
     this.blank=this.texture(null);
   }
-  texture(image) {
+  texture(image,cellColors=false) {
     const gl=this.gl, t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
     const limit=gl.getParameter(gl.MAX_TEXTURE_SIZE);
     if(image && Math.max(image.width,image.height)>limit){
@@ -88,7 +111,8 @@ export class Renderer {
     if(image) gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
     else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
     gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,cellColors?gl.NEAREST:gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,cellColors?gl.NEAREST:gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     return t;
@@ -128,9 +152,11 @@ export class Renderer {
     for(const k of ["rightAxis","upAxis","toward","focus"]) gl.uniform3fv(u[k],cam[k]);
     gl.uniform2fv(u.extent,cam.extent);gl.uniform1f(u.exaggeration,cam.exag);
   }
-  draw(mesh,style,offset=0,texture=null,channel=0,threshold=1,photo=false,nestMode=0,bounds=null) {
+  draw(mesh,style,offset=0,texture=null,channel=0,threshold=1,photo=false,nestMode=0,bounds=null,cellUv=null,coverContourKm=0) {
     const gl=this.gl,u=this.u;
     gl.bindVertexArray(mesh.vao);
+    gl.uniform1f(u.coverContourKm,coverContourKm);
+    gl.uniform4fv(u.cellUv,cellUv||[0,0,0,0]);
     gl.uniform1i(u.nestMode,nestMode);if(bounds)gl.uniform4fv(u.nestBounds,bounds);
     gl.uniform1i(u.style,style);gl.uniform1f(u.offsetKm,offset);
     gl.uniform1i(u.photoOn,photo);gl.uniform1i(u.chartOn,Boolean(texture));gl.bindTexture(gl.TEXTURE_2D,texture||this.blank);

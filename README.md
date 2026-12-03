@@ -2,9 +2,13 @@
 
 A single-GPU soaring-weather experiment for Ed Levin County Park in California. It runs nested ArWen forecasts in Docker, plots RASP-style diagnostics, and replays near-surface lift and sink in WebGL.
 
+The [Ed Levin 300 ft launch case](cases/ed_levin/README.md) uses measured terrain, San José and ESA surface classes on all four ArWen grids, and a 1 m local airflow calculation. [Open the surface fractions and club sites](http://127.0.0.1:8766/launch-300/?extent=sites&basemap=cover).
+
 The project takes its plotting conventions from Dr. John W. (Jack) Glendening’s Regional Atmospheric Soaring Prediction (RASP) system. The atmospheric solver comes from [ArWen v3.0.6](https://github.com/recastsystems/arwen/tree/v3.0.6). The project code uses the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution. Forecast output, aerial imagery, and sectional charts are generated or obtained separately.
 
 The two Docker smoke cases use ArWen 3.0.6, the same one-hour HRRR window and 10-minute history. The 500 m case has an 80 × 64 parent at 1.5 km and a 120 × 96 child. The 100 m case adds a 220 × 170 child with three-dimensional Smagorinsky mixing and the PBL scheme disabled. Both fine grids use USGS 3DEP elevation with ArWen's baseline land use and soil. The 500 m nest uses the HRRR recipe's MYNN boundary layer.
+
+A second [Reid–Hillview Airport case](cases/rhv/README.md) uses the same four grid spacings and replay window over KRHV in San Jose.
 
 ## Build and run
 

@@ -7,7 +7,7 @@ from pathlib import Path
 from netCDF4 import Dataset
 import numpy as np
 
-from rasp_plot import LAUNCH, diagnostics, frame_inventory, read
+from rasp_plot import SITES, diagnostics, frame_inventory, read
 
 
 def main():
@@ -17,7 +17,9 @@ def main():
     parser.add_argument("--dx", required=True, type=float, help="expected spacing in metres")
     parser.add_argument("--duration-min", type=int, default=60)
     parser.add_argument("--interval-min", type=int, default=10)
+    parser.add_argument("--site", choices=SITES, default="ed-levin")
     args = parser.parse_args()
+    site = SITES[args.site]
     if args.interval_min <= 0 or args.duration_min <= 0 or args.duration_min % args.interval_min:
         parser.error("Duration must be a positive multiple of the history interval")
     try:
@@ -36,8 +38,8 @@ def main():
                 if not np.isclose(float(nc.DX), args.dx):
                     raise ValueError(f"{path.name} has DX={nc.DX}, expected {args.dx:g} m")
                 lat, lon, terrain = (read(nc, key, index) for key in ("XLAT", "XLONG", "HGT"))
-                if not (lat.min() < LAUNCH[1] < lat.max() and lon.min() < LAUNCH[0] < lon.max()):
-                    raise ValueError(f"Ed Levin is outside the {args.domain} grid")
+                if not (lat.min() < site.lat < lat.max() and lon.min() < site.lon < lon.max()):
+                    raise ValueError(f"{site.name} is outside the {args.domain} grid")
                 products = diagnostics(nc, index, lat, lon, terrain)
                 for name, (values, _units, _wind) in products.items():
                     if values.shape != terrain.shape or np.isinf(values).any():
